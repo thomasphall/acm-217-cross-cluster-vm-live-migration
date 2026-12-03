@@ -1,0 +1,203 @@
+---
+- name: Enable ACM cross-cluster VM live migration
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - "{{ playbook_dir }}/../../demo.config.yaml"
+  tasks:
+    - name: Load derived settings
+      ansible.builtin.import_tasks: ../tasks/derive.yaml
+
+    - name: State what this playbook changes on the hub
+      ansible.builtin.debug:
+        msg: >-
+          cnv-mtv-integrations installs MTV on the hub. fine-grained-rbac
+          expects a self-managed hub and the same user and group identities
+          on every cluster. The managed cluster label installs OpenShift
+          Virtualization unless another subscription already owns it.
+
+    - name: Read the hub MultiClusterHub
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - get
+          - multiclusterhub
+          - multiclusterhub
+          - -n
+          - open-cluster-management
+          - -o
+          - json
+      register: mch
+      changed_when: false
+
+    - name: Merge cnv-mtv-integrations and fine-grained-rbac by component name
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ repo_root }}/scripts/merge_mch_components.py"
+        stdin: "{{ mch.stdout }}"
+      register: mch_patch
+      changed_when: false
+
+    - name: Show the merged component list
+      ansible.builtin.debug:
+        msg: "{{ mch_patch.stderr_lines }}"
+
+    - name: Ensure the render directory exists
+      ansible.builtin.file:
+        path: "{{ repo_root }}/rendered"
+        state: directory
+        mode: "0755"
+
+    - name: Write the MultiClusterHub patch
+      ansible.builtin.copy:
+        dest: "{{ repo_root }}/rendered/mch-components.patch.json"
+        mode: "0644"
+        content: "{{ mch_patch.stdout }}"
+
+    - name: Decide whether the component list changes
+      ansible.builtin.set_fact:
+        mch_changed: >-
+          {{
+            (mch_patch.stdout | from_json).spec.overrides.components
+            != ((mch.stdout | from_json).spec.overrides.components | default([]))
+          }}
+
+    - name: Patch MultiClusterHub without dropping other component overrides
+      when: mch_changed
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - patch
+          - multiclusterhub
+          - multiclusterhub
+          - -n
+          - open-cluster-management
+          - --type=merge
+          - --patch-file
+          - "{{ repo_root }}/rendered/mch-components.patch.json"
+      changed_when: true
+
+    - name: Read ManagedClusters
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - get
+          - managedcluster
+          - "{{ item }}"
+          - -o
+          - json
+      loop:
+        - "{{ source_cluster }}"
+        - "{{ destination_cluster }}"
+      register: managed_clusters
+      changed_when: false
+
+    - name: Label the canary pair with acm/cnv-operator-install=true
+      when: >-
+        ((item.stdout | from_json).metadata.labels | default({}))['acm/cnv-operator-install']
+        | default('') != 'true'
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - label
+          - managedcluster
+          - "{{ (item.stdout | from_json).metadata.name }}"
+          - acm/cnv-operator-install=true
+          - --overwrite
+      loop: "{{ managed_clusters.results }}"
+      loop_control:
+        label: "{{ (item.stdout | from_json).metadata.name }}"
+      changed_when: true
+
+    - name: Wait for the MTV ForkliftController on the hub
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ repo_root }}/scripts/wait_for.py"
+          - --timeout
+          - "1200"
+          - --interval
+          - "30"
+          - --
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - -n
+          - openshift-mtv
+          - get
+          - forkliftcontroller
+          - forklift-controller
+      changed_when: false
+
+    - name: Enable the Forklift OpenShift live migration feature
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - -n
+          - openshift-mtv
+          - patch
+          - forkliftcontroller
+          - forklift-controller
+          - --type=merge
+          - -p
+          - '{"spec":{"feature_ocp_live_migration":"true"}}'
+      register: forklift_patch
+      changed_when: "'no change' not in stdout"
+
+    - name: Wait for OpenShift Virtualization on both managed clusters
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ repo_root }}/scripts/wait_for.py"
+          - --timeout
+          - "1800"
+          - --interval
+          - "30"
+          - --
+          - oc
+          - --context
+          - "{{ item }}"
+          - -n
+          - openshift-cnv
+          - get
+          - hyperconverged
+          - kubevirt-hyperconverged
+      loop:
+        - "{{ source_context }}"
+        - "{{ destination_context }}"
+      changed_when: false
+
+    - name: Wait for ACM to register both MTV providers
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ repo_root }}/scripts/wait_for.py"
+          - --timeout
+          - "1200"
+          - --interval
+          - "30"
+          - --
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - -n
+          - "{{ provider_namespace }}"
+          - get
+          - providers.forklift.konveyor.io
+          - "{{ item }}"
+      loop:
+        - "{{ source_provider }}"
+        - "{{ destination_provider }}"
+      changed_when: false

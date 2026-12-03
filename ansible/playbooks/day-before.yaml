@@ -1,0 +1,19 @@
+---
+- ansible.builtin.import_playbook: enable.yaml
+- ansible.builtin.import_playbook: canary.yaml
+- ansible.builtin.import_playbook: plan.yaml
+
+- name: Strict preflight after install
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    repo_root: "{{ playbook_dir }}/../.."
+  tasks:
+    - name: Run strict preflight
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ repo_root }}/scripts/preflight.py"
+          - --strict
+      changed_when: false

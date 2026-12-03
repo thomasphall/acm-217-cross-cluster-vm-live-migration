@@ -1,0 +1,62 @@
+---
+- name: Create the MTV live migration plan without starting it
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - "{{ playbook_dir }}/../../demo.config.yaml"
+  tasks:
+    - name: Load derived settings
+      ansible.builtin.import_tasks: ../tasks/derive.yaml
+
+    - name: Require a real StorageClass in the storage map
+      ansible.builtin.assert:
+        that:
+          - storage_class | length > 0
+          - storage_class != 'REPLACE_ME'
+          - destination_storage_class | length > 0
+          - destination_storage_class != 'REPLACE_ME'
+        fail_msg: Set storage_class in demo.config.yaml before creating the plan.
+
+    - name: Render manifests
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ repo_root }}/scripts/render.py"
+          - --dest
+          - "{{ repo_root }}/rendered"
+      changed_when: false
+
+    - name: Apply the network map, storage map, and live plan
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - apply
+          - -f
+          - "{{ repo_root }}/rendered/plan/{{ item }}"
+      loop:
+        - networkmap.yaml
+        - storagemap.yaml
+        - plan.yaml
+      register: plan_apply
+      changed_when: "'unchanged' not in stdout"
+
+    - name: Show the plan
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - -n
+          - "{{ provider_namespace }}"
+          - get
+          - plan
+          - "{{ plan_name }}"
+      register: plan_get
+      changed_when: false
+
+    - name: Plan is created and has not been started
+      ansible.builtin.debug:
+        msg: "{{ plan_get.stdout_lines }}"

@@ -1,0 +1,11 @@
+# JSON patch for ManagedCluster virt-west.
+# Registration owns this object. Add the patch to the overlay that already
+# lists virt-west as a resource. The ~1 escapes the slash in the label key.
+# Target:
+#   group: cluster.open-cluster-management.io
+#   version: v1
+#   kind: ManagedCluster
+#   name: virt-west
+- op: add
+  path: /metadata/labels/acm~1cnv-operator-install
+  value: "true"

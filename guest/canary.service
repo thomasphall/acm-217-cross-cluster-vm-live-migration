@@ -1,0 +1,14 @@
+[Unit]
+Description=Cross-cluster live migration canary
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/canary.py
+Restart=always
+RestartSec=1
+Environment=CANARY_NAME=canary
+
+[Install]
+WantedBy=multi-user.target

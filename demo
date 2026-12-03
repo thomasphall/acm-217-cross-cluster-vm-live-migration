@@ -1,0 +1,106 @@
+#!/bin/bash
+# Entry point for the ACM 2.17 cross-cluster live migration demo.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "${ROOT}"
+
+if [[ -f "${ROOT}/.venv/bin/activate" ]]; then
+  # shellcheck disable=SC1091
+  source "${ROOT}/.venv/bin/activate"
+fi
+
+need_ansible() {
+  if ! command -v ansible-playbook >/dev/null 2>&1; then
+    echo "ansible-playbook is not on PATH. Run ./demo setup first." >&2
+    exit 1
+  fi
+}
+
+play() {
+  need_ansible
+  ANSIBLE_CONFIG="${ROOT}/ansible/ansible.cfg" ansible-playbook "$1"
+}
+
+usage() {
+  cat <<'EOF'
+Usage: ./demo <command>
+
+  setup            create .venv and install ansible-core
+  render           write manifests from demo.config.yaml into rendered/
+  preflight        check contexts, operators, storage, and the canary
+  enable           merge the hub components and label the canary pair
+  canary           deploy the guest on the source and the Route on both
+  plan             create the MTV NetworkMap, StorageMap, and live Plan
+  day-before       enable, canary, plan, then a strict preflight
+  migrate          create the Migration. This starts the move.
+  status           show the plan and the guest on both clusters
+  watch-hub        watch the plan and migration on the hub
+  watch-source     watch vmi,vmim on the source
+  watch-destination
+                   watch vmi,vmim on the destination
+  watch-both       poll both clusters in one terminal
+  probe            timestamped client. Ctrl-C prints the gap and boot_id
+
+Edit demo.config.yaml before enable. Set storage_class to a class that
+exists on both clusters. Do this the day before the meetup. During the
+talk, run probe, watch-hub, and watch-both, then ./demo migrate.
+EOF
+}
+
+cmd="${1:-}"
+if [[ $# -gt 0 ]]; then
+  shift
+fi
+
+case "${cmd}" in
+  setup)
+    "${ROOT}/scripts/setup-venv.sh"
+    ;;
+  render)
+    python3 "${ROOT}/scripts/render.py" "$@"
+    ;;
+  preflight)
+    play "${ROOT}/ansible/playbooks/preflight.yaml"
+    ;;
+  enable)
+    play "${ROOT}/ansible/playbooks/enable.yaml"
+    ;;
+  canary)
+    play "${ROOT}/ansible/playbooks/canary.yaml"
+    ;;
+  plan)
+    play "${ROOT}/ansible/playbooks/plan.yaml"
+    ;;
+  day-before)
+    play "${ROOT}/ansible/playbooks/day-before.yaml"
+    ;;
+  migrate)
+    play "${ROOT}/ansible/playbooks/migrate.yaml"
+    ;;
+  status)
+    play "${ROOT}/ansible/playbooks/status.yaml"
+    ;;
+  watch-hub)
+    "${ROOT}/scripts/watch-hub.sh"
+    ;;
+  watch-source)
+    "${ROOT}/scripts/watch-endpoints.sh" source
+    ;;
+  watch-destination)
+    "${ROOT}/scripts/watch-endpoints.sh" destination
+    ;;
+  watch-both)
+    "${ROOT}/scripts/watch-endpoints.sh" both
+    ;;
+  probe)
+    python3 "${ROOT}/scripts/probe.py" "$@"
+    ;;
+  ""|-h|--help|help)
+    usage
+    ;;
+  *)
+    echo "unknown command: ${cmd}" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

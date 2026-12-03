@@ -1,0 +1,13 @@
+# JSON patch for ManagedCluster virt-east.
+# Registration owns this object. Add the patch to the overlay that already
+# lists virt-east as a resource. The ~1 escapes the slash in the label key.
+# The enable playbook labels the live object when you are not rendering the
+# ManagedCluster from Git.
+# Target:
+#   group: cluster.open-cluster-management.io
+#   version: v1
+#   kind: ManagedCluster
+#   name: virt-east
+- op: add
+  path: /metadata/labels/acm~1cnv-operator-install
+  value: "true"

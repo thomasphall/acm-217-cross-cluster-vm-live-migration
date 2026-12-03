@@ -1,0 +1,38 @@
+# Values for the OKC RHUG demo. They match the cluster names in the blog post.
+# Edit this file in place. Playbooks re-render manifests before apply.
+
+# kubeconfig context names.
+hub_context: hub
+source_context: virt-east
+destination_context: virt-west
+
+# ManagedCluster metadata.name on the hub.
+source_cluster: virt-east
+destination_cluster: virt-west
+
+# ACM names MTV providers <managed-cluster>-mtv in this namespace.
+# Leave a provider name empty to use that name.
+provider_namespace: mtv-integrations
+source_provider: ""
+destination_provider: ""
+
+canary_namespace: canary
+vm_name: canary
+plan_name: canary-live
+
+container_disk: quay.io/containerdisks/fedora:42
+
+# StorageClass for the 1Gi state PVC on the source. The destination class is
+# the StorageMap target. Leave the destination empty to reuse the source class.
+storage_class: REPLACE_ME
+destination_storage_class: ""
+storage_access_mode: ReadWriteOnce
+
+# Pod network name from the VirtualMachine spec.networks entry.
+network_type: pod
+source_network: default
+destination_network: default
+source_network_namespace: ""
+destination_network_namespace: ""
+
+probe_interval: "0.2"

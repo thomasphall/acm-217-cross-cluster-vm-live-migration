@@ -1,0 +1,7 @@
+---
+- name: Derive MTV provider names and the destination storage class
+  ansible.builtin.set_fact:
+    repo_root: "{{ playbook_dir }}/../.."
+    source_provider: "{{ source_provider if (source_provider | default('') | length) > 0 else source_cluster + '-mtv' }}"
+    destination_provider: "{{ destination_provider if (destination_provider | default('') | length) > 0 else destination_cluster + '-mtv' }}"
+    destination_storage_class: "{{ destination_storage_class if (destination_storage_class | default('') | length) > 0 else storage_class }}"

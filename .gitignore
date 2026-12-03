@@ -1,0 +1,7 @@
+.venv/
+rendered/
+logs/
+__pycache__/
+*.pyc
+.ansible/
+*.retry

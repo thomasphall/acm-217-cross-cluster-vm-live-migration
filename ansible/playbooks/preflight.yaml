@@ -1,0 +1,17 @@
+---
+- name: Preflight the cross-cluster live migration demo
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    strict: false
+  vars_files:
+    - "{{ playbook_dir }}/../../demo.config.yaml"
+  tasks:
+    - name: Load derived settings
+      ansible.builtin.import_tasks: ../tasks/derive.yaml
+
+    - name: Run preflight
+      ansible.builtin.command:
+        argv: "{{ ['python3', repo_root ~ '/scripts/preflight.py'] + (['--strict'] if (strict | bool) else []) }}"
+      changed_when: false

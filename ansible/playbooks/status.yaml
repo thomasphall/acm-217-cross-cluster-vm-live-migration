@@ -1,0 +1,65 @@
+---
+- name: Show the migration from the hub and both clusters
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - "{{ playbook_dir }}/../../demo.config.yaml"
+  tasks:
+    - name: Load derived settings
+      ansible.builtin.import_tasks: ../tasks/derive.yaml
+
+    - name: Hub plan and migration
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - -n
+          - "{{ provider_namespace }}"
+          - get
+          - plan,migration
+      register: hub_status
+      changed_when: false
+
+    - name: Plan virtual machine phase
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - -n
+          - "{{ provider_namespace }}"
+          - get
+          - plan
+          - "{{ plan_name }}"
+          - -o
+          - jsonpath={.status.vms}
+      register: plan_vms
+      changed_when: false
+      failed_when: false
+
+    - name: Virtual machines on each cluster
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ item }}"
+          - -n
+          - "{{ canary_namespace }}"
+          - get
+          - vm,vmi,vmim
+      loop:
+        - "{{ source_context }}"
+        - "{{ destination_context }}"
+      register: guests
+      changed_when: false
+      failed_when: false
+
+    - name: Status
+      ansible.builtin.debug:
+        msg:
+          - "{{ hub_status.stdout }}"
+          - "plan status.vms: {{ plan_vms.stdout }}"
+          - "source: {{ guests.results[0].stdout }}"
+          - "destination: {{ guests.results[1].stdout }}"

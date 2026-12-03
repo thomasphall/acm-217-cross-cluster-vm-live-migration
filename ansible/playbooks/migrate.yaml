@@ -1,0 +1,67 @@
+---
+- name: Start the canary live migration
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - "{{ playbook_dir }}/../../demo.config.yaml"
+  tasks:
+    - name: Load derived settings
+      ansible.builtin.import_tasks: ../tasks/derive.yaml
+
+    - name: Render manifests
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ repo_root }}/scripts/render.py"
+          - --dest
+          - "{{ repo_root }}/rendered"
+      changed_when: false
+
+    - name: Check for an existing Migration
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - -n
+          - "{{ provider_namespace }}"
+          - get
+          - migration
+          - "{{ plan_name }}"
+          - -o
+          - name
+      register: existing_migration
+      changed_when: false
+      failed_when: false
+
+    - name: Stop when a Migration already exists
+      when: existing_migration.rc == 0
+      ansible.builtin.fail:
+        msg: >-
+          Migration {{ plan_name }} already exists. Leave the source virtual machine
+          stopped if the destination is serving writes. Starting it again creates a
+          second guest with diverging data. A return trip needs a new plan.
+
+    - name: Remind the operator what the probe must already show
+      ansible.builtin.debug:
+        msg:
+          - "Have ./demo probe running, plus ./demo watch-hub and ./demo watch-both."
+          - "If OpenShift GitOps owns the canary, pause that Application or set runStrategy Manual first."
+          - "After the destination serves writes, do not start the source virtual machine."
+
+    - name: Confirm the move
+      ansible.builtin.pause:
+        prompt: "Press Enter to create the Migration and start the live move. Ctrl-C aborts."
+
+    - name: Create the Migration
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ hub_context }}"
+          - apply
+          - -f
+          - "{{ repo_root }}/rendered/start/migration.yaml"
+      register: migration_apply
+      changed_when: "'unchanged' not in stdout"

@@ -1,0 +1,134 @@
+---
+- name: Deploy the canary virtual machine on the source cluster
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - "{{ playbook_dir }}/../../demo.config.yaml"
+  tasks:
+    - name: Load derived settings
+      ansible.builtin.import_tasks: ../tasks/derive.yaml
+
+    - name: Require a real StorageClass before creating the state disk
+      ansible.builtin.assert:
+        that:
+          - storage_class | length > 0
+          - storage_class != 'REPLACE_ME'
+          - destination_storage_class | length > 0
+          - destination_storage_class != 'REPLACE_ME'
+        fail_msg: Set storage_class in demo.config.yaml to a StorageClass that exists on both clusters.
+
+    - name: Render manifests
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ repo_root }}/scripts/render.py"
+          - --dest
+          - "{{ repo_root }}/rendered"
+      changed_when: false
+
+    - name: Apply the namespace, Service, and Route on both clusters
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ item.0 }}"
+          - apply
+          - -f
+          - "{{ repo_root }}/rendered/both/{{ item.1 }}"
+      loop: "{{ [source_context, destination_context] | product(['namespace.yaml', 'service.yaml', 'route.yaml']) | list }}"
+      register: shared_apply
+      changed_when: "'unchanged' not in stdout"
+
+    - name: Apply the state PVC and VirtualMachine on the source
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ source_context }}"
+          - apply
+          - -f
+          - "{{ repo_root }}/rendered/source/{{ item }}"
+      loop:
+        - persistentvolumeclaim.yaml
+        - virtualmachine.yaml
+      register: source_apply
+      changed_when: "'unchanged' not in stdout"
+
+    - name: Wait for the state PVC to bind
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ repo_root }}/scripts/wait_for.py"
+          - --timeout
+          - "300"
+          - --interval
+          - "10"
+          - --
+          - oc
+          - --context
+          - "{{ source_context }}"
+          - -n
+          - "{{ canary_namespace }}"
+          - wait
+          - "pvc/{{ vm_name }}-state"
+          - --for=jsonpath={.status.phase}=Bound
+          - --timeout=20s
+      changed_when: false
+
+    - name: Wait for the canary guest to start
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ repo_root }}/scripts/wait_for.py"
+          - --timeout
+          - "600"
+          - --interval
+          - "15"
+          - --
+          - oc
+          - --context
+          - "{{ source_context }}"
+          - -n
+          - "{{ canary_namespace }}"
+          - wait
+          - "vmi/{{ vm_name }}"
+          - --for=condition=Ready
+          - --timeout=30s
+      changed_when: false
+
+    - name: Request a canary response through the source Service
+      ansible.builtin.command:
+        argv:
+          - bash
+          - "{{ repo_root }}/scripts/check-canary.sh"
+          - "{{ source_context }}"
+          - "{{ canary_namespace }}"
+          - "{{ vm_name }}"
+      changed_when: false
+
+    - name: Read Route hosts
+      ansible.builtin.command:
+        argv:
+          - oc
+          - --context
+          - "{{ item }}"
+          - -n
+          - "{{ canary_namespace }}"
+          - get
+          - route
+          - "{{ vm_name }}"
+          - -o
+          - jsonpath={.spec.host}
+      loop:
+        - "{{ source_context }}"
+        - "{{ destination_context }}"
+      register: routes
+      changed_when: false
+
+    - name: Show the probe URLs
+      ansible.builtin.debug:
+        msg:
+          - "source http://{{ routes.results[0].stdout }}/"
+          - "destination http://{{ routes.results[1].stdout }}/"
+          - "Start the probe with ./demo probe before you start the migration."
