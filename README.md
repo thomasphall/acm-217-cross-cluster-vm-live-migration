@@ -7,12 +7,12 @@ The demo moves one running canary from `virt-east` to `virt-west` and answers th
 - Did the guest keep its running state?
 - How long did the client lose service?
 
-MTV 2.10 live migration of OpenShift Virtualization virtual machines is a Technology Preview. MTV 2.9 and earlier still perform a cold migration when the source and destination are OpenShift Virtualization, even if the plan says live. Use MTV 2.10 or newer and OpenShift Virtualization 4.20 or newer on both clusters.
+Run this on OpenShift 4.22 or newer. The hub and both managed clusters need that floor. OpenShift Virtualization must be 4.22 or newer and the same minor version as the cluster it runs on. MTV 2.12 is the release whose support matrix includes OpenShift 4.22, so use MTV 2.12 or newer. Cross-cluster live migration is generally available as of OpenShift Virtualization 4.21.1. MTV 2.9 and earlier still perform a cold migration when the source and destination are OpenShift Virtualization, even if the plan says live.
 
 ## What you need
 
-- An ACM 2.17 hub. `fine-grained-rbac` expects a self-managed hub and the same user and group identities on the hub and the managed clusters.
-- Two managed clusters. The sample names are `virt-east` and `virt-west`.
+- An ACM 2.17 hub on OpenShift 4.22 or newer. `fine-grained-rbac` expects a self-managed hub and the same user and group identities on the hub and the managed clusters.
+- Two managed clusters on OpenShift 4.22 or newer, with OpenShift Virtualization at the same minor version. The sample names are `virt-east` and `virt-west`.
 - kubeconfig contexts named in `demo.config.yaml`. The sample contexts are `hub`, `virt-east`, and `virt-west`.
 - A StorageClass on each cluster for a 1Gi state disk.
 - Room for a 2 vCPU, 2Gi Fedora guest, and a route from your laptop to both cluster apps domains.
@@ -20,6 +20,15 @@ MTV 2.10 live migration of OpenShift Virtualization virtual machines is a Techno
 - `oc` and `python3` on the machine you present from.
 
 Labeling a managed cluster `acm/cnv-operator-install=true` makes ACM install OpenShift Virtualization there, and enabling `cnv-mtv-integrations` installs MTV on the hub. If another subscription already owns either operator, reconcile that owner before you opt in.
+
+MTV 2.12 still requires `spec.featureGates.decentralizedLiveMigration: true` on the `HyperConverged` object of both clusters. `./demo day-before` fails its strict preflight until that field is true. Set it through the configuration that owns `HyperConverged`, or merge it on each cluster:
+
+```bash
+oc --context virt-east -n openshift-cnv patch hyperconverged kubevirt-hyperconverged \
+  --type=merge -p '{"spec":{"featureGates":{"decentralizedLiveMigration":true}}}'
+oc --context virt-west -n openshift-cnv patch hyperconverged kubevirt-hyperconverged \
+  --type=merge -p '{"spec":{"featureGates":{"decentralizedLiveMigration":true}}}'
+```
 
 ## Day before the meetup
 
@@ -131,5 +140,6 @@ The MTV plan webhook checks the caller's `UserPermission` for `managedcluster:ad
 ## References
 
 - [ACM 2.17 Virtualization](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.17/html/virtualization/index)
-- [MTV 2.10, migrating virtual machines](https://docs.redhat.com/en/documentation/migration_toolkit_for_virtualization/2.10/html/migrating_your_virtual_machines_to_red_hat_openshift_virtualization/)
-- [MTV 2.10, planning an OpenShift Virtualization migration](https://docs.redhat.com/en/documentation/migration_toolkit_for_virtualization/2.10/html/planning_your_migration_to_red_hat_openshift_virtualization/assembly_planning-migration-cnv_mtv)
+- [OpenShift 4.22 live migration](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/virtualization/live-migration)
+- [MTV 2.12, migrating virtual machines](https://docs.redhat.com/en/documentation/migration_toolkit_for_virtualization/2.12/html/migrating_your_virtual_machines_to_red_hat_openshift_virtualization/)
+- [MTV 2.12 live migration](https://docs.redhat.com/en/documentation/migration_toolkit_for_virtualization/2.12/html/planning_your_migration_to_red_hat_openshift_virtualization/assembly_live-migration_mtv)

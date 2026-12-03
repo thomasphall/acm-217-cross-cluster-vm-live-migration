@@ -11,6 +11,10 @@ from configlib import CONFIG_PATH, load
 WARNINGS = []
 ERRORS = []
 
+OPENSHIFT_FLOOR = "4.22"
+VIRT_FLOOR = "4.22"
+MTV_FLOOR = "2.12"
+
 
 def run(args):
     completed = subprocess.run(args, check=False, text=True, capture_output=True)
@@ -65,7 +69,7 @@ def check_floor(label, found, floor, needle, strict):
     detail_missing = f"{label}: no {needle} ClusterServiceVersion found"
     if not matches:
         error(detail_missing) if strict else warn(detail_missing)
-        return
+        return ""
     name, version, phase = matches[0]
     current = version_tuple(version)
     needed = version_tuple(floor)
@@ -78,6 +82,37 @@ def check_floor(label, found, floor, needle, strict):
         error(message) if strict else warn(message)
     else:
         ok(detail)
+    return version
+
+
+def cluster_version(context):
+    code, stdout, stderr = oc(context, "get", "clusterversion", "version", "-o", "json")
+    if code != 0:
+        return "", stderr.strip() or "ClusterVersion is not readable"
+    document = json.loads(stdout)
+    history = document.get("status", {}).get("history") or []
+    for item in history:
+        if item.get("state") == "Completed" and item.get("version"):
+            return item["version"], ""
+    desired = (document.get("status", {}).get("desired") or {}).get("version", "")
+    if desired:
+        return desired, ""
+    return "", "ClusterVersion has no completed or desired version"
+
+
+def check_openshift(context, label, strict):
+    version, problem = cluster_version(context)
+    if not version:
+        message = f"{label}: {problem}"
+        error(message) if strict else warn(message)
+        return ""
+    current = version_tuple(version)
+    needed = version_tuple(OPENSHIFT_FLOOR)
+    if current and needed and current < needed:
+        error(f"{label}: OpenShift {version} is older than {OPENSHIFT_FLOOR}")
+    else:
+        ok(f"{label}: OpenShift {version} (floor {OPENSHIFT_FLOOR})")
+    return version
 
 
 def feature_gate(context, cluster_label, strict):
@@ -103,7 +138,11 @@ def feature_gate(context, cluster_label, strict):
     elif value is True:
         ok(f"{cluster_label}: decentralizedLiveMigration is explicitly enabled")
     else:
-        ok(f"{cluster_label}: decentralizedLiveMigration is unset on HyperConverged (default on OpenShift Virtualization 4.20+)")
+        message = (
+            f"{cluster_label}: set spec.featureGates.decentralizedLiveMigration "
+            "on HyperConverged. MTV 2.12 still requires the gate on both clusters."
+        )
+        error(message) if strict else warn(message)
     code, stdout, _stderr = oc(context, "get", "kubevirt", "-n", "openshift-cnv", "-o", "json")
     if code == 0 and "DecentralizedLiveMigration" in stdout:
         ok(f"{cluster_label}: KubeVirt CR mentions DecentralizedLiveMigration")
@@ -268,29 +307,59 @@ def main():
             message = f"ForkliftController feature_ocp_live_migration={flag!r}. The enable playbook sets it to true. An existing controller is not updated by the ACM addon."
             error(message) if args.strict else warn(message)
 
+    cluster_versions = {}
+    for context, label in (
+        (config["hub_context"], "hub"),
+        (config["source_context"], "source"),
+        (config["destination_context"], "destination"),
+    ):
+        cluster_versions[context] = check_openshift(context, label, args.strict)
+
     provider_ready(config, args.strict)
     feature_gate(config["source_context"], config["source_cluster"], args.strict)
     feature_gate(config["destination_context"], config["destination_cluster"], args.strict)
 
+    operator_versions = {}
     for context, namespace, label, needle, floor in (
-        (config["hub_context"], "openshift-mtv", "MTV", "mtv-operator", "2.10"),
-        (config["source_context"], "openshift-cnv", "source OpenShift Virtualization", "kubevirt-hyperconverged-operator", "4.20"),
-        (config["destination_context"], "openshift-cnv", "destination OpenShift Virtualization", "kubevirt-hyperconverged-operator", "4.20"),
+        (config["hub_context"], "openshift-mtv", "MTV", "mtv-operator", MTV_FLOOR),
+        (config["source_context"], "openshift-cnv", "source OpenShift Virtualization", "kubevirt-hyperconverged-operator", VIRT_FLOOR),
+        (config["destination_context"], "openshift-cnv", "destination OpenShift Virtualization", "kubevirt-hyperconverged-operator", VIRT_FLOOR),
     ):
         code, stdout, stderr = oc(context, "get", "csv", "-n", namespace, "-o", "json")
         if code != 0:
-            warn(f"{label}: cannot list ClusterServiceVersions ({stderr.strip()})")
+            message = f"{label}: cannot list ClusterServiceVersions ({stderr.strip()})"
+            error(message) if args.strict else warn(message)
+            operator_versions[(context, needle)] = ""
             continue
-        check_floor(label, csv_versions(json.loads(stdout)), floor, needle, args.strict)
+        operator_versions[(context, needle)] = check_floor(
+            label, csv_versions(json.loads(stdout)), floor, needle, args.strict
+        )
+
+    for context, label in (
+        (config["source_context"], "source"),
+        (config["destination_context"], "destination"),
+    ):
+        cluster = cluster_versions.get(context, "")
+        virt = operator_versions.get((context, "kubevirt-hyperconverged-operator"), "")
+        if not cluster or not virt:
+            continue
+        if version_tuple(cluster)[:2] != version_tuple(virt)[:2]:
+            message = (
+                f"{label}: OpenShift {cluster} and OpenShift Virtualization {virt} "
+                "are different minor versions"
+            )
+            error(message) if args.strict else warn(message)
+        else:
+            ok(f"{label}: OpenShift and OpenShift Virtualization minor versions match")
 
     storage_class(config["source_context"], config["storage_class"], "source", args.strict)
     storage_class(config["destination_context"], config["destination_storage_class"], "destination", args.strict)
     canary(config, args.strict)
 
     say("")
+    say("This demo expects OpenShift 4.22 or newer, OpenShift Virtualization 4.22 or newer at the same minor, and MTV 2.12 or newer.")
     say("ACM management connectivity does not create the KubeVirt state-transfer path between the nodes.")
     say("MTV 2.9 and earlier treat an OpenShift Virtualization migration as cold even when the plan says live.")
-    say("Live migration is a Technology Preview in MTV 2.10.")
     return finish()
 
 
