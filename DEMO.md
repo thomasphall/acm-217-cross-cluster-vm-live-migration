@@ -8,7 +8,7 @@ Say this first: we are moving one powered-on canary, and we are going to measure
 
 Show the table in the post. This demo is the second row. MTV's Forklift controller builds the plan and prepares the destination. OpenShift Virtualization transfers the running guest. It is not an in-cluster node migration, and it is not an MTV cold or warm copy.
 
-MTV 2.10 and OpenShift Virtualization 4.20 are the floors. Call out Technology Preview before you click anything.
+The lab is OpenShift 4.22 or newer on the hub and both clusters, OpenShift Virtualization 4.22 or newer at the same minor version, and MTV 2.12 or newer. Cross-cluster live migration is generally available as of OpenShift Virtualization 4.21.1. MTV 2.9 and earlier still turn this plan into a cold migration.
 
 ## 2. What was enabled from Git
 
