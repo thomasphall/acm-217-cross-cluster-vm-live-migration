@@ -2,6 +2,10 @@
 
 Cloneable lab for the walkthrough in [Cross-Cluster VM Live Migration with ACM 2.17](https://thomasphall.github.io/posts/acm-217-cross-cluster-vm-live-migration/).
 
+## What this proves
+
+That a running VM can be live migrated between two ACM-managed OpenShift Virtualization clusters, and that two separate questions can be measured while it happens: whether the guest kept its running state (boot ID, process and counters from the in-guest canary) and how long the client lost service (the probe's longest gap between successes).
+
 The demo moves one running canary from `virt-east` to `virt-west` and answers the two questions in the post:
 
 - Did the guest keep its running state?
@@ -143,3 +147,7 @@ The MTV plan webhook checks the caller's `UserPermission` for `managedcluster:ad
 - [OpenShift 4.22 live migration](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/virtualization/live-migration)
 - [MTV 2.12, migrating virtual machines](https://docs.redhat.com/en/documentation/migration_toolkit_for_virtualization/2.12/html/migrating_your_virtual_machines_to_red_hat_openshift_virtualization/)
 - [MTV 2.12 live migration](https://docs.redhat.com/en/documentation/migration_toolkit_for_virtualization/2.12/html/planning_your_migration_to_red_hat_openshift_virtualization/assembly_live-migration_mtv)
+
+## License
+
+Code in this repository is licensed under the [Apache License 2.0](LICENSE).
